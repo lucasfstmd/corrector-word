@@ -1,0 +1,16 @@
+# Corretor LLM para Word
+
+Suplemento do Microsoft Word que revisa ortografia, gramática e estilo com um LLM (Claude ou qualquer API compatível com OpenAI). Abre um painel com as sugestões; **Aceitar** corrige o texto pelo próprio Word (Ctrl+Z e Controlar Alterações continuam funcionando).
+
+- **Instalação no Windows:** [INSTALAR-WINDOWS.md](INSTALAR-WINDOWS.md)
+- **Manifest para instalar:** [manifest.xml](https://lucasfstmd.github.io/corrector-word/manifest.xml)
+
+Cada pessoa usa a própria chave de API, salva só no computador dela. O texto verificado é enviado ao provedor escolhido.
+
+## Arquivos
+| Arquivo | Papel |
+|---|---|
+| `taskpane.html` / `taskpane.js` / `taskpane.css` | Painel: lê parágrafos, localiza os trechos, aplica correções |
+| `llm.js` | Chamada à API (Claude ou compatível com OpenAI) com saída em JSON Schema |
+| `manifest.template.xml` + `configurar.mjs` | Gera o `manifest.xml` para outro endereço: `node configurar.mjs https://...` |
+| `teste/mock.html` | Testa o painel no navegador com um Word simulado |

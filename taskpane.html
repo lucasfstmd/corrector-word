@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corretor LLM</title>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="taskpane.css" />
+</head>
+<body>
+  <header>
+    <div class="actions">
+      <button id="checkDoc" class="primary">Verificar documento</button>
+      <button id="checkSel">Verificar seleção</button>
+    </div>
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><div id="bar"></div></div>
+      <span id="progressText"></span>
+      <button id="cancel" class="link">Cancelar</button>
+    </div>
+    <p id="message" class="message" hidden></p>
+  </header>
+
+  <section id="summary" class="summary" hidden>
+    <span id="count"></span>
+    <span class="summary-actions">
+      <button id="acceptAll" class="primary small">Aceitar todas</button>
+      <button id="clear" class="link">Limpar</button>
+    </span>
+  </section>
+
+  <main id="list"></main>
+
+  <details id="settings">
+    <summary>Configurações</summary>
+    <label>Provedor
+      <select id="provider">
+        <option value="anthropic">Anthropic (Claude)</option>
+        <option value="openai">Compatível com OpenAI</option>
+      </select>
+    </label>
+    <label>Chave de API
+      <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-..." />
+    </label>
+    <label>Modelo
+      <input id="model" list="models" />
+      <datalist id="models">
+        <option value="claude-opus-5-5">Claude Opus 5.5</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 (mais barato)</option>
+      </datalist>
+    </label>
+    <label data-provider="anthropic">Esforço
+      <select id="effort">
+        <option value="low">Baixo (mais rápido)</option>
+        <option value="medium">Médio</option>
+        <option value="high">Alto (mais cuidadoso)</option>
+      </select>
+    </label>
+    <label data-provider="openai">URL base
+      <input id="baseUrl" placeholder="https://api.openai.com/v1" />
+    </label>
+    <label>Idioma
+      <select id="language">
+        <option value="auto">Detectar automaticamente</option>
+        <option value="português do Brasil">Português (Brasil)</option>
+        <option value="inglês">Inglês</option>
+        <option value="espanhol">Espanhol</option>
+      </select>
+    </label>
+    <label class="check"><input id="includeStyle" type="checkbox" /> Sugerir estilo e clareza</label>
+    <label class="check"><input id="highlight" type="checkbox" /> Destacar trechos no documento</label>
+    <label>Caracteres por bloco
+      <input id="maxChars" type="number" min="1000" step="500" />
+    </label>
+    <div class="row">
+      <button id="save" class="primary small">Salvar</button>
+      <span id="saved" class="muted"></span>
+    </div>
+    <p class="muted small">A chave fica salva só neste computador. O texto verificado é enviado ao provedor escolhido.</p>
+  </details>
+
+  <script src="llm.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

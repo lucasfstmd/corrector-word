@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Teste do suplemento (Word simulado)</title>
+  <link rel="stylesheet" href="../taskpane.css" />
+  <style>
+    body { display: grid; grid-template-columns: 1fr 340px; gap: 16px; padding: 16px; }
+    #doc { background: #fff; color: #111; border: 1px solid #ccc; border-radius: 6px; padding: 24px 32px; font: 15px/1.6 Georgia, serif; min-height: 400px; }
+    #doc p { margin: 0 0 10px; }
+    #doc mark { padding: 0; }
+    #doc .sel { outline: 2px solid #3e7bfa; }
+    #pane { border-left: 1px solid #ddd; padding-left: 12px; }
+    @media (max-width: 700px) { body { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="doc"></div>
+  <div id="pane"></div>
+  <script>
+    // ---- Word simulado: só o que o painel usa ----
+    const paras = [
+      "Eu fui no mercado ontem e comprei duas maçã.",
+      "",
+      "Fazem dois anos que estudamos esse problema, mais ainda há dúvidas.",
+      "Houveram muitos resultados interessantes no experimento."
+    ];
+    const live = new Set();
+    let selected = null;
+    const COLORS = { Pink: "#ffc0cb", Yellow: "#fff27a", Turquoise: "#7fe5e5" };
+    function makeRange(pi, start, end) {
+      const r = {
+        pi, start, end, hl: null,
+        get text() { return paras[this.pi].slice(this.start, this.end); },
+        font: {},
+        load() {}, track() { live.add(r); }, untrack() { live.delete(r); },
+        select() { selected = r; },
+        insertText(t) {
+          const p = paras[r.pi], delta = t.length - (r.end - r.start);
+          paras[r.pi] = p.slice(0, r.start) + t + p.slice(r.end);
+          for (const o of live) if (o !== r && o.pi === r.pi && o.start >= r.end) { o.start += delta; o.end += delta; }
+          r.end = r.start + t.length;
+        },
+        delete() { r.insertText(""); }
+      };
+      Object.defineProperty(r.font, "highlightColor", { get: () => r.hl, set: (v) => { r.hl = v; } });
+      return r;
+    }
+    function paraObj(pi) {
+      return {
+        get text() { return paras[pi]; },
+        search(q, opts) {
+          q = q.replace(/\^\^/g, "^");
+          const items = [];
+          for (let i = paras[pi].indexOf(q); i >= 0; i = paras[pi].indexOf(q, i + q.length)) items.push(makeRange(pi, i, i + q.length));
+          return { items, load() {} };
+        }
+      };
+    }
+    function renderDoc() {
+      const doc = document.getElementById("doc");
+      doc.textContent = "";
+      paras.forEach((t, pi) => {
+        const p = document.createElement("p");
+        const rs = [...live].filter((r) => r.pi === pi).sort((a, b) => a.start - b.start);
+        let pos = 0;
+        for (const r of rs) {
+          p.append(t.slice(pos, r.start));
+          const m = document.createElement("mark");
+          m.style.background = r.hl ? COLORS[r.hl] : "transparent";
+          if (r === selected) m.className = "sel";
+          m.textContent = t.slice(r.start, r.end);
+          p.append(m);
+          pos = r.end;
+        }
+        p.append(t.slice(pos) || " ");
+        doc.append(p);
+      });
+    }
+    const docApi = {
+      body: { get paragraphs() { return { items: paras.map((_, i) => paraObj(i)), load() {} }; } },
+      getSelection() { return { paragraphs: { items: [paraObj(2), paraObj(3)], load() {} } }; }
+    };
+    window.Word = {
+      run: async (a, b) => {
+        const fn = typeof a === "function" ? a : b;
+        const ctx = { document: docApi, sync: async () => renderDoc() };
+        const out = await fn(ctx);
+        renderDoc();
+        return out;
+      }
+    };
+    window.Office = { HostType: { Word: "Word" }, onReady: (cb) => setTimeout(() => cb({ host: "Word" }), 50) };
+    localStorage.setItem("corretor-llm-word", JSON.stringify({ apiKey: "teste", highlight: true }));
+    renderDoc();
+  </script>
+  <script>
+    // Monta o painel real dentro desta página e troca a chamada ao LLM por respostas fixas.
+    (async () => {
+      const html = await (await fetch("../taskpane.html")).text();
+      const body = new DOMParser().parseFromString(html, "text/html").body;
+      body.querySelectorAll("script").forEach((s) => s.remove());
+      document.getElementById("pane").append(...body.childNodes);
+      for (const src of ["../llm.js", "../taskpane.js"]) {
+        await new Promise((ok) => { const s = document.createElement("script"); s.src = src; s.onload = ok; document.body.append(s); });
+        if (src === "../llm.js") {
+          const FAKE = [
+            { original: "fui no mercado", replacement: "fui ao mercado", type: "gramatica", explanation: "O verbo ir pede a preposição 'a'." },
+            { original: "duas maçã", replacement: "duas maçãs", type: "gramatica", explanation: "Concordância de número." },
+            { original: "Fazem dois anos", replacement: "Faz dois anos", type: "gramatica", explanation: "'Fazer' indicando tempo é impessoal." },
+            { original: "problema, mais", replacement: "problema, mas", type: "ortografia", explanation: "'Mas' é conjunção adversativa." },
+            { original: "Houveram", replacement: "Houve", type: "gramatica", explanation: "'Haver' no sentido de existir é impessoal." },
+            { original: "muitos resultados interessantes", replacement: "resultados relevantes", type: "estilo", explanation: "Mais direto." }
+          ];
+          LLM.check = async (text) => { await new Promise((r) => setTimeout(r, 300)); return FAKE.filter((f) => text.includes(f.original)); };
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
