@@ -10,7 +10,9 @@ Cada pessoa usa a própria chave de API, salva só no computador dela. O texto v
 ## Arquivos
 | Arquivo | Papel |
 |---|---|
-| `taskpane.html` / `taskpane.js` / `taskpane.css` | Painel: lê parágrafos, localiza os trechos, aplica correções |
+| `taskpane.html` | Carregador: lê `version.json` (sem cache) e carrega o resto nessa versão |
+| `ui.html` / `taskpane.js` / `taskpane.css` | Painel: lê parágrafos, localiza e sublinha os trechos, aplica correções, avisa de versão nova |
+| `version.json` + `publicar.sh` | Publicar uma atualização: `./publicar.sh "o que mudou"` |
 | `llm.js` | Chamada à API (Claude ou compatível com OpenAI) com saída em JSON Schema |
 | `manifest.template.xml` + `configurar.mjs` | Gera o `manifest.xml` para outro endereço: `node configurar.mjs https://...` |
 | `teste/mock.html` | Testa o painel no navegador com um Word simulado |

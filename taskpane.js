@@ -454,9 +454,42 @@ async function clearAll() {
   render();
 }
 
+// ---------- Atualização ----------
+// O taskpane.html carregou esta versão (window.__APP_VERSION). Se o version.json do
+// servidor disser outra, mostra o aviso; "Atualizar" recarrega o painel, e o carregador
+// busca os arquivos novos. A chave e as configurações continuam salvas.
+const APP_VERSION = window.__APP_VERSION || "dev";
+async function remoteVersion() {
+  const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+  return String((await r.json()).version);
+}
+async function checkUpdate(manual) {
+  try {
+    const v = await remoteVersion();
+    const newer = v !== APP_VERSION;
+    $("update").hidden = !newer;
+    if (manual) message(newer ? "" : "Você já está na versão mais recente ✓");
+  } catch {
+    if (manual) message("Não consegui verificar atualizações (sem internet?).", true);
+  }
+}
+async function applyUpdate() {
+  $("updateBtn").disabled = true;
+  await clearAll(); // tira os sublinhados antes de recarregar
+  location.reload();
+}
+
 // ---------- Início ----------
 Office.onReady((info) => {
   fillSettings();
+  if ($("version")) {
+    // (a página antiga, ainda em cache durante a transição, não tem esses elementos)
+    $("version").textContent = "Versão " + APP_VERSION;
+    $("updateBtn").addEventListener("click", applyUpdate);
+    $("checkUpdate").addEventListener("click", () => checkUpdate(true));
+    setInterval(() => checkUpdate(false), 15 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(false); });
+  }
   if (info.host !== Office.HostType.Word) {
     message("Abra este painel dentro do Microsoft Word.", true);
     $("checkDoc").disabled = $("checkSel").disabled = true;

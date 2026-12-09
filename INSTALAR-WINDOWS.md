@@ -20,7 +20,7 @@ O painel fica hospedado no GitHub (`https://lucasfstmd.github.io/corrector-word`
 
 Para remover: baixe e execute o [`desinstalar.cmd`](https://github.com/lucasfstmd/corrector-word/blob/main/desinstalar.cmd) do mesmo jeito.
 
-> Atualizações chegam sozinhas: quando o repositório é atualizado, o Word carrega a versão nova na próxima vez que abrir o painel. Não precisa reinstalar.
+> **Atualizações chegam sozinhas.** Quem abrir o painel já recebe a versão nova; com o painel aberto aparece **"Nova versão disponível · Atualizar"**. A chave de API e as configurações continuam salvas. Não precisa reinstalar nem limpar o cache do Office (limpar o cache apaga a chave salva). A versão aparece no rodapé do painel.
 
 <details>
 <summary><b>Alternativa: pasta compartilhada da rede</b> (se o instalador for bloqueado pela TI)</summary>

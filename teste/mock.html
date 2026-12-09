@@ -160,10 +160,8 @@
   <script>
     // Monta o painel real dentro desta página e troca a chamada ao LLM por respostas fixas.
     (async () => {
-      const html = await (await fetch("../taskpane.html")).text();
-      const body = new DOMParser().parseFromString(html, "text/html").body;
-      body.querySelectorAll("script").forEach((s) => s.remove());
-      document.getElementById("pane").append(...body.childNodes);
+      window.__APP_VERSION = "teste";
+      document.getElementById("pane").innerHTML = await (await fetch("../ui.html")).text();
       for (const src of ["../llm.js", "../taskpane.js"]) {
         await new Promise((ok) => { const s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = ok; document.body.append(s); });
         if (src === "../llm.js") {
