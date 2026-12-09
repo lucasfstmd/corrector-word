@@ -48,9 +48,12 @@ O catálogo precisa ser um caminho de rede (`\\...`); um link da internet ou `C:
 ---
 
 ## Uso
-- Clique numa sugestão para o Word selecionar o trecho.
+- Os trechos com sugestão ficam **sublinhados no texto**: vermelho para ortografia e gramática, rosa para pontuação, azul para estilo e clareza. O sublinhado não altera o documento. Clicar nele destaca o cartão correspondente no painel.
+  - Em Word mais antigo (Office 2016/2019) o sublinhado não existe; os trechos são pintados com marca-texto até você aceitar ou ignorar. Use **Limpar** para tirar as marcas antes de salvar.
+  - Dá para desligar em **Configurações › Marcar os trechos no texto**.
+- Clique num cartão para o Word **ir até o trecho** e selecioná-lo.
 - **Aceitar** troca o texto; **Ignorar** descarta a sugestão; **Aceitar todas** aplica tudo de uma vez.
-- **Destacar trechos no documento** (em Configurações) pinta os trechos com marca-texto até você aceitar ou ignorar. Use **Limpar** para remover os destaques antes de salvar, se não aceitar todas.
+- Se você editar o texto depois de verificar, a sugestão daquele trecho pode aparecer como "não encontrei mais esse trecho". Verifique de novo.
 - Documentos longos (teses) são enviados em blocos. Para economizar, prefira **Verificar seleção** num capítulo por vez.
 
 ## Custo e privacidade

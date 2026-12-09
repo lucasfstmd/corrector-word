@@ -1,8 +1,12 @@
 /* global Office, Word, LLM */
 // Painel do Corretor LLM no Word.
-// Fluxo: lê os parágrafos → manda em blocos ao LLM → acha cada trecho no documento
-// (range rastreado) → Aceitar troca o texto pelo próprio Word (Ctrl+Z e controle de
-// alterações continuam funcionando).
+// Fluxo: lê os parágrafos → manda em blocos ao LLM → localiza cada trecho no documento
+// e marca no texto → Aceitar troca o texto pelo próprio Word (Ctrl+Z e Controlar
+// Alterações continuam funcionando).
+//
+// Cada ação (navegar, aceitar, ignorar) abre uma sessão nova do Word e localiza o
+// trecho de novo — pelo sublinhado (WordApi 1.7) ou pela "N-ésima ocorrência desse
+// texto no documento". Nada depende de objetos de uma sessão anterior.
 
 const STORAGE_KEY = "corretor-llm-word";
 const DEFAULTS = {
@@ -13,19 +17,29 @@ const DEFAULTS = {
   baseUrl: "https://api.openai.com/v1",
   language: "auto",
   includeStyle: true,
-  highlight: false,
+  mark: true,
   maxChars: 5000
 };
-// Cores da paleta de marca-texto do Word (o Word para desktop só aceita essas).
+// Sublinhado nativo (WordApi 1.7): não altera o documento.
+const CRITIQUE_COLOR = { ortografia: "Red", gramatica: "Red", pontuacao: "Berry", estilo: "Blue", clareza: "Blue" };
+// Word antigo: marca-texto (só as cores da paleta do Word).
 const HIGHLIGHT = { ortografia: "Pink", gramatica: "Pink", pontuacao: "Yellow", estilo: "Turquoise", clareza: "Turquoise" };
 const LABEL = { ortografia: "Ortografia", gramatica: "Gramática", pontuacao: "Pontuação", estilo: "Estilo", clareza: "Clareza" };
-const FIELDS = ["provider", "apiKey", "model", "effort", "baseUrl", "language", "includeStyle", "highlight", "maxChars"];
+const FIELDS = ["provider", "apiKey", "model", "effort", "baseUrl", "language", "includeStyle", "mark", "maxChars"];
 
 const $ = (id) => document.getElementById(id);
-let issues = []; // { id, original, replacement, type, explanation, range, origHighlight, stale }
+// issue: { id, original, replacement, type, explanation, g, annId, origHighlight, done, stale }
+//   g = quantas vezes 'original' aparece no documento antes deste trecho
+let issues = [];
 let seq = 0;
 let busy = false;
 let cancelRequested = false;
+let markMode = "none"; // "critique" | "highlight" | "none" (da última verificação)
+let clickHandlerAdded = false;
+
+const supports = (v) => {
+  try { return Office.context.requirements.isSetSupported("WordApi", v); } catch { return false; }
+};
 
 // ---------- Configurações ----------
 function loadSettings() {
@@ -43,6 +57,9 @@ function fillSettings() {
     else el.value = s[f];
   }
   toggleProvider();
+  $("markHint").textContent = supports("1.7")
+    ? "Sublinhado colorido, sem alterar o documento."
+    : "Este Word usa marca-texto (altera a formatação até aceitar ou ignorar).";
   if (!s.apiKey && s.provider === "anthropic") $("settings").open = true;
 }
 function saveSettings() {
@@ -71,6 +88,7 @@ function setBusy(on) {
   busy = on;
   $("checkDoc").disabled = on;
   $("checkSel").disabled = on;
+  $("acceptAll").disabled = on;
   $("progress").hidden = !on;
   if (!on) $("bar").style.width = "0";
 }
@@ -92,16 +110,18 @@ function render() {
   $("count").textContent = `${open.length} sugest${open.length === 1 ? "ão" : "ões"}`;
   for (const issue of open) {
     const card = el("div", `card ${issue.type}${issue.stale ? " stale" : ""}`);
+    card.dataset.id = issue.id;
+    card.title = "Clique para ir até o trecho";
     card.appendChild(el("div", "tag", LABEL[issue.type] || issue.type));
     const ch = el("div", "change");
     ch.appendChild(el("del", "", issue.original));
     ch.appendChild(document.createTextNode("  →  "));
     ch.appendChild(el("b", "", issue.replacement || "(remover)"));
     card.appendChild(ch);
-    card.appendChild(el("div", "expl", issue.stale ? "Esse trecho mudou desde a verificação." : issue.explanation));
+    card.appendChild(el("div", "expl", issue.stale ? "Não encontrei mais esse trecho no documento. Verifique de novo." : issue.explanation));
     const row = el("div", "row");
     const ok = el("button", "primary small", "Aceitar");
-    ok.disabled = issue.stale;
+    ok.disabled = issue.stale || busy;
     const no = el("button", "small", "Ignorar");
     ok.addEventListener("click", (e) => { e.stopPropagation(); accept(issue); });
     no.addEventListener("click", (e) => { e.stopPropagation(); ignore(issue); });
@@ -111,10 +131,17 @@ function render() {
     list.appendChild(card);
   }
 }
+function focusCard(issue) {
+  const card = document.querySelector(`.card[data-id="${issue.id}"]`);
+  if (!card) return;
+  document.querySelectorAll(".card.active").forEach((c) => c.classList.remove("active"));
+  card.classList.add("active");
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 
 // ---------- Localização das sugestões ----------
-// Acha cada 'original' no bloco e devolve em qual parágrafo está e qual ocorrência é,
-// para depois pedir ao Word exatamente aquele trecho.
+// Acha cada 'original' no bloco e devolve em qual parágrafo está, a posição dentro
+// dele e qual ocorrência é naquele parágrafo.
 function locate(texts, found) {
   const joined = texts.join("\n");
   const starts = [];
@@ -134,13 +161,17 @@ function locate(texts, found) {
     while (pi > 0 && starts[pi] > idx) pi--;
     if (end > starts[pi] + texts[pi].length) continue;
     const local = idx - starts[pi];
-    let occ = 0;
-    for (let p = texts[pi].indexOf(f.original); p >= 0 && p < local; p = texts[pi].indexOf(f.original, p + f.original.length)) occ++;
-    out.push({ ...f, pi, occ });
+    out.push({ ...f, pi, local, occ: countBefore(texts[pi], f.original, local) });
     used.push([idx, end]);
     cursor = end;
   }
   return out;
+}
+// Ocorrências (sem sobreposição) de 'needle' em 'text' que começam antes de 'limit'.
+function countBefore(text, needle, limit = Infinity) {
+  let n = 0;
+  for (let p = text.indexOf(needle); p >= 0 && p < limit; p = text.indexOf(needle, p + needle.length)) n++;
+  return n;
 }
 // ^ é caractere especial na busca do Word.
 const escapeSearch = (s) => s.replace(/\^/g, "^^");
@@ -157,11 +188,13 @@ async function runCheck(scope) {
   await clearAll();
   message("");
   cancelRequested = false;
+  markMode = !s.mark ? "none" : supports("1.7") ? "critique" : "highlight";
   setBusy(true);
   progress(0, 1);
   let failures = 0;
   let lastError = "";
   try {
+    if (markMode === "critique") await listenAnnotationClicks();
     await Word.run(async (ctx) => {
       const paras = scope === "selection" ? ctx.document.getSelection().paragraphs : ctx.document.body.paragraphs;
       paras.load("items/text");
@@ -184,6 +217,7 @@ async function runCheck(scope) {
         return;
       }
 
+      const bodyStart = ctx.document.body.getRange("Start");
       for (let c = 0; c < chunks.length; c++) {
         if (cancelRequested) break;
         progress(c, chunks.length);
@@ -195,33 +229,70 @@ async function runCheck(scope) {
         } catch (e) {
           failures++;
           lastError = e.message || String(e);
-          if (/chave|api key|authentication|401|403/i.test(lastError)) throw e; // erro que vai se repetir
+          if (/chave|api key|authentication|401|403/i.test(lastError)) throw e; // vai se repetir
           continue;
         }
         const located = locate(texts, found);
-        const searches = located.map((it) => {
+        if (!located.length) continue;
+
+        // 1) Acha o trecho exato no parágrafo e mede quantas ocorrências iguais
+        //    existem antes dele no documento (para reencontrar depois).
+        const probes = located.map((it) => {
           const r = items[idxs[it.pi]].search(escapeSearch(it.original), { matchCase: true });
           r.load("items");
           return { it, r };
         });
         await ctx.sync();
-
-        const added = [];
-        for (const { it, r } of searches) {
-          const range = r.items[it.occ];
+        const prefixes = [];
+        for (const p of probes) {
+          const range = p.r.items[p.it.occ];
           if (!range) continue;
-          range.track();
-          if (s.highlight) range.load("font/highlightColor");
-          added.push({ ...it, id: ++seq, range });
+          const before = bodyStart.expandTo(range.getRange("Start"));
+          before.load("text");
+          if (markMode === "highlight") range.load("font/highlightColor");
+          prefixes.push({ it: p.it, range, before });
         }
         await ctx.sync();
-        if (s.highlight && added.length) {
+
+        const added = [];
+        for (const p of prefixes) {
+          added.push({
+            ...p.it,
+            id: ++seq,
+            g: countBefore(p.before.text, p.it.original),
+            range: p.range
+          });
+        }
+
+        // 2) Marca no texto.
+        if (markMode === "critique") {
+          const byPara = new Map();
+          for (const a of added) {
+            if (!byPara.has(a.pi)) byPara.set(a.pi, []);
+            byPara.get(a.pi).push(a);
+          }
+          const results = [];
+          for (const [pi, list] of byPara) {
+            const res = items[idxs[pi]].insertAnnotations({
+              critiques: list.map((a) => ({ colorScheme: CRITIQUE_COLOR[a.type] || "Red", start: a.local, length: a.original.length }))
+            });
+            results.push({ list, res });
+          }
+          try {
+            await ctx.sync();
+            for (const { list, res } of results) list.forEach((a, k) => (a.annId = res.value[k]));
+          } catch (e) {
+            markMode = "none"; // sem marcação, mas o painel continua funcionando
+            console.warn("insertAnnotations falhou", e);
+          }
+        } else if (markMode === "highlight") {
           for (const a of added) {
             a.origHighlight = a.range.font.highlightColor || null;
             a.range.font.highlightColor = HIGHLIGHT[a.type] || "Yellow";
           }
           await ctx.sync();
         }
+        for (const a of added) delete a.range; // não guarda objetos desta sessão do Word
         issues.push(...added);
         render();
       }
@@ -239,72 +310,145 @@ async function runCheck(scope) {
   }
 }
 
-// ---------- Ações ----------
-async function withRange(issue, fn) {
+// Clicar num sublinhado no documento destaca o cartão correspondente no painel.
+async function listenAnnotationClicks() {
+  if (clickHandlerAdded) return;
   try {
-    await Word.run(issue.range, fn);
+    await Word.run(async (ctx) => {
+      ctx.document.onAnnotationClicked.add(async (args) => {
+        const issue = issues.find((i) => i.annId === args.id && !i.done);
+        if (issue) focusCard(issue);
+      });
+      await ctx.sync();
+    });
+    clickHandlerAdded = true;
   } catch (e) {
-    message("Não foi possível acessar esse trecho. Verifique de novo. (" + (e.message || e) + ")", true);
+    console.warn("onAnnotationClicked indisponível", e);
   }
 }
-async function select(issue) {
-  if (issue.stale) return;
-  await withRange(issue, async (ctx) => {
-    issue.range.select();
-    await ctx.sync();
-  });
+
+// ---------- Reencontrar um trecho (sessão nova do Word) ----------
+const sameText = (a, b) => a.normalize("NFC").replace(/ /g, " ") === b.normalize("NFC").replace(/ /g, " ");
+
+async function findRange(ctx, issue) {
+  // 1) Pelo sublinhado: acompanha o texto mesmo se o documento mudar em volta.
+  if (issue.annId) {
+    try {
+      const r = ctx.document.getAnnotationById(issue.annId).critiqueAnnotation.range;
+      r.load("text");
+      await ctx.sync();
+      if (sameText(r.text, issue.original)) return r;
+    } catch { /* sublinhado removido (texto editado): tenta pela busca */ }
+  }
+  // 2) Pela busca: a g-ésima ocorrência do texto no documento.
+  const res = ctx.document.body.search(escapeSearch(issue.original), { matchCase: true });
+  res.load("items/text");
+  await ctx.sync();
+  return res.items[issue.g] || null;
 }
-function restoreHighlight(issue) {
-  if (issue.origHighlight !== undefined) issue.range.font.highlightColor = issue.origHighlight;
+async function deleteAnnotation(ctx, issue) {
+  if (!issue.annId) return;
+  try {
+    ctx.document.getAnnotationById(issue.annId).delete();
+    await ctx.sync();
+  } catch { /* já não existia */ }
+}
+function errorText(e) {
+  const d = e && e.debugInfo ? ` [${e.debugInfo.code || ""} ${e.debugInfo.errorLocation || ""}]` : "";
+  return (e && e.message ? e.message : String(e)) + d;
+}
+
+async function select(issue) {
+  if (issue.stale || busy) return;
+  focusCard(issue);
+  try {
+    await Word.run(async (ctx) => {
+      const r = await findRange(ctx, issue);
+      if (!r) { issue.stale = true; return; }
+      r.select("Select"); // o Word rola até o trecho
+      await ctx.sync();
+    });
+  } catch (e) {
+    message("Não consegui ir até o trecho: " + errorText(e), true);
+  }
+  render();
+  focusCard(issue);
+}
+
+async function applyOne(ctx, issue) {
+  const r = await findRange(ctx, issue);
+  if (!r) { issue.stale = true; return false; }
+  await deleteAnnotation(ctx, issue);
+  if (markMode === "highlight" && issue.origHighlight !== undefined) r.font.highlightColor = issue.origHighlight;
+  if (issue.replacement) r.insertText(issue.replacement, "Replace");
+  else r.delete();
+  await ctx.sync();
+  issue.done = true;
+  // A ocorrência substituída sumiu: as seguintes do mesmo texto andam uma posição.
+  const gained = countBefore(issue.replacement, issue.original);
+  for (const o of issues) {
+    if (o !== issue && !o.done && o.original === issue.original && o.g > issue.g) o.g += gained - 1;
+  }
+  return true;
 }
 async function accept(issue) {
-  await withRange(issue, async (ctx) => {
-    await replaceIssues(ctx, [issue]);
-  });
-  render();
-}
-async function replaceIssues(ctx, list) {
-  for (const i of list) i.range.load("text");
-  await ctx.sync();
-  for (const i of list) {
-    if (i.range.text !== i.original) { i.stale = true; continue; }
-    restoreHighlight(i);
-    if (i.replacement) i.range.insertText(i.replacement, "Replace");
-    else i.range.delete();
-    i.range.untrack();
-    i.done = true;
+  if (busy) return;
+  try {
+    await Word.run((ctx) => applyOne(ctx, issue));
+  } catch (e) {
+    message("Não consegui aplicar a correção: " + errorText(e), true);
   }
-  await ctx.sync();
-}
-async function ignore(issue) {
-  await withRange(issue, async (ctx) => {
-    restoreHighlight(issue);
-    issue.range.untrack();
-    await ctx.sync();
-  });
-  issue.done = true;
   render();
 }
 async function acceptAll() {
-  const open = issues.filter((i) => !i.done && !i.stale);
+  if (busy) return;
+  // Do fim para o começo: aplicar uma não muda a posição das anteriores.
+  const open = issues.filter((i) => !i.done && !i.stale).reverse();
   if (!open.length) return;
-  await withRange(open[0], async (ctx) => {
-    await replaceIssues(ctx, open);
-  });
-  const stale = issues.filter((i) => !i.done && i.stale).length;
-  if (stale) message(`${stale} trecho(s) mudaram desde a verificação e ficaram de fora.`);
+  setBusy(true);
+  let fail = 0;
+  try {
+    await Word.run(async (ctx) => {
+      for (const i of open) {
+        try { if (!(await applyOne(ctx, i))) fail++; } catch { fail++; }
+      }
+    });
+  } catch (e) {
+    message("Erro ao aplicar: " + errorText(e), true);
+  }
+  setBusy(false);
+  if (fail) message(`${fail} sugestão(ões) não puderam ser aplicadas (o trecho mudou).`);
   render();
 }
-// Tira os destaques e para de rastrear os trechos da verificação anterior.
+async function ignore(issue) {
+  if (busy) return;
+  try {
+    await Word.run(async (ctx) => {
+      await deleteAnnotation(ctx, issue);
+      if (markMode === "highlight" && issue.origHighlight !== undefined) {
+        const r = await findRange(ctx, issue);
+        if (r) { r.font.highlightColor = issue.origHighlight; await ctx.sync(); }
+      }
+    });
+  } catch { /* nada a desfazer */ }
+  issue.done = true;
+  render();
+}
+// Remove as marcações da verificação anterior.
 async function clearAll() {
   const open = issues.filter((i) => !i.done);
-  if (open.length) {
+  if (open.length && markMode !== "none") {
     try {
-      await Word.run(open[0].range, async (ctx) => {
-        for (const i of open) { restoreHighlight(i); i.range.untrack(); }
-        await ctx.sync();
+      await Word.run(async (ctx) => {
+        for (const i of open) {
+          await deleteAnnotation(ctx, i);
+          if (markMode === "highlight" && i.origHighlight !== undefined) {
+            const r = await findRange(ctx, i);
+            if (r) { r.font.highlightColor = i.origHighlight; await ctx.sync(); }
+          }
+        }
       });
-    } catch { /* documento fechado ou contexto expirado: nada a limpar */ }
+    } catch { /* documento fechado: nada a limpar */ }
   }
   issues = [];
   render();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Corretor LLM</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css" />
+  <link rel="stylesheet" href="taskpane.css?v=2" />
 </head>
 <body>
   <header>
@@ -69,7 +69,8 @@
       </select>
     </label>
     <label class="check"><input id="includeStyle" type="checkbox" /> Sugerir estilo e clareza</label>
-    <label class="check"><input id="highlight" type="checkbox" /> Destacar trechos no documento</label>
+    <label class="check"><input id="mark" type="checkbox" /> Marcar os trechos no texto</label>
+    <p id="markHint" class="muted small hint"></p>
     <label>Caracteres por bloco
       <input id="maxChars" type="number" min="1000" step="500" />
     </label>
@@ -80,7 +81,7 @@
     <p class="muted small">A chave fica salva só neste computador. O texto verificado é enviado ao provedor escolhido.</p>
   </details>
 
-  <script src="llm.js"></script>
-  <script src="taskpane.js"></script>
+  <script src="llm.js?v=2"></script>
+  <script src="taskpane.js?v=2"></script>
 </body>
 </html>

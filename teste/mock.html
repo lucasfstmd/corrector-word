@@ -6,10 +6,13 @@
   <link rel="stylesheet" href="../taskpane.css" />
   <style>
     body { display: grid; grid-template-columns: 1fr 340px; gap: 16px; padding: 16px; }
-    #doc { background: #fff; color: #111; border: 1px solid #ccc; border-radius: 6px; padding: 24px 32px; font: 15px/1.6 Georgia, serif; min-height: 400px; }
+    #doc { background: #fff; color: #111; border: 1px solid #ccc; border-radius: 6px; padding: 24px 32px; font: 15px/1.6 Georgia, serif; min-height: 400px; max-height: 80vh; overflow: auto; }
     #doc p { margin: 0 0 10px; }
-    #doc mark { padding: 0; }
-    #doc .sel { outline: 2px solid #3e7bfa; }
+    #doc .ann { text-decoration: underline wavy; text-decoration-thickness: 1.5px; text-underline-offset: 3px; cursor: pointer; }
+    #doc .ann.Red { text-decoration-color: #e5484d; }
+    #doc .ann.Berry { text-decoration-color: #c2298a; }
+    #doc .ann.Blue { text-decoration-color: #3e7bfa; }
+    #doc .sel { background: #b4d5ff; }
     #pane { border-left: 1px solid #ddd; padding-left: 12px; }
     @media (max-width: 700px) { body { grid-template-columns: 1fr; } }
   </style>
@@ -19,79 +22,139 @@
   <div id="pane"></div>
   <script>
     // ---- Word simulado: só o que o painel usa ----
+    // ?api=1.3 simula um Word antigo (sem sublinhados; usa marca-texto).
+    const API = Number(new URLSearchParams(location.search).get("api") || "1.7");
     const paras = [
       "Eu fui no mercado ontem e comprei duas maçã.",
       "",
       "Fazem dois anos que estudamos esse problema, mais ainda há dúvidas.",
-      "Houveram muitos resultados interessantes no experimento."
+      "Houveram muitos resultados interessantes no experimento. Houveram outros também."
     ];
-    const live = new Set();
-    let selected = null;
+    for (let i = 0; i < 25; i++) paras.push("Parágrafo de enchimento para testar a rolagem do documento.");
+    paras.push("No final, Houveram conclusões importantes.");
+    const anns = new Map(); // id -> {pi, start, end, color}
+    const hl = []; // {pi, start, end, color}
+    let annSeq = 0, selection = null, clickHandlers = [];
     const COLORS = { Pink: "#ffc0cb", Yellow: "#fff27a", Turquoise: "#7fe5e5" };
-    function makeRange(pi, start, end) {
+
+    function shift(pi, at, oldEnd, delta) {
+      for (const [id, a] of anns) if (a.pi === pi) {
+        if (a.start >= oldEnd) { a.start += delta; a.end += delta; }
+        else if (a.end > at) anns.delete(id); // texto marcado foi editado: o Word remove o sublinhado
+      }
+      for (let k = hl.length - 1; k >= 0; k--) { const h = hl[k]; if (h.pi === pi) {
+        if (h.start >= oldEnd) { h.start += delta; h.end += delta; } else if (h.end > at) hl.splice(k, 1);
+      } }
+    }
+    function makeRange(sp, so, ep = sp, eo = so) {
       const r = {
-        pi, start, end, hl: null,
-        get text() { return paras[this.pi].slice(this.start, this.end); },
+        sp, so, ep, eo,
+        get text() {
+          if (r.sp === r.ep) return paras[r.sp].slice(r.so, r.eo);
+          let t = paras[r.sp].slice(r.so);
+          for (let i = r.sp + 1; i < r.ep; i++) t += "\r" + paras[i];
+          return t + "\r" + paras[r.ep].slice(0, r.eo);
+        },
         font: {},
-        load() {}, track() { live.add(r); }, untrack() { live.delete(r); },
-        select() { selected = r; },
+        load() { return r; },
+        getRange(loc) { return loc === "Start" ? makeRange(r.sp, r.so) : makeRange(r.ep, r.eo); },
+        expandTo(o) { return makeRange(r.sp, r.so, o.ep, o.eo); },
+        select() { selection = { pi: r.sp, start: r.so, end: r.eo }; scrollToPara = r.sp; },
         insertText(t) {
-          const p = paras[r.pi], delta = t.length - (r.end - r.start);
-          paras[r.pi] = p.slice(0, r.start) + t + p.slice(r.end);
-          for (const o of live) if (o !== r && o.pi === r.pi && o.start >= r.end) { o.start += delta; o.end += delta; }
-          r.end = r.start + t.length;
+          const p = paras[r.sp], delta = t.length - (r.eo - r.so);
+          paras[r.sp] = p.slice(0, r.so) + t + p.slice(r.eo);
+          shift(r.sp, r.so, r.eo, delta);
+          r.eo = r.so + t.length;
         },
         delete() { r.insertText(""); }
       };
-      Object.defineProperty(r.font, "highlightColor", { get: () => r.hl, set: (v) => { r.hl = v; } });
+      Object.defineProperty(r.font, "highlightColor", {
+        get: () => (hl.find((h) => h.pi === r.sp && h.start === r.so && h.end === r.eo) || {}).color || null,
+        set: (v) => {
+          const k = hl.findIndex((h) => h.pi === r.sp && h.start === r.so && h.end === r.eo);
+          if (k >= 0) hl.splice(k, 1);
+          if (v) hl.push({ pi: r.sp, start: r.so, end: r.eo, color: v });
+        }
+      });
       return r;
+    }
+    function searchIn(pis, q) {
+      q = q.replace(/\^\^/g, "^");
+      const items = [];
+      for (const pi of pis) for (let i = paras[pi].indexOf(q); i >= 0; i = paras[pi].indexOf(q, i + q.length)) items.push(makeRange(pi, i, pi, i + q.length));
+      return { items, load() {} };
     }
     function paraObj(pi) {
       return {
         get text() { return paras[pi]; },
-        search(q, opts) {
-          q = q.replace(/\^\^/g, "^");
-          const items = [];
-          for (let i = paras[pi].indexOf(q); i >= 0; i = paras[pi].indexOf(q, i + q.length)) items.push(makeRange(pi, i, i + q.length));
-          return { items, load() {} };
+        search(q) { return searchIn([pi], q); },
+        insertAnnotations(set) {
+          if (API < 1.7) throw new Error("ApiNotFound");
+          const ids = set.critiques.map((c) => { const id = "ann" + ++annSeq; anns.set(id, { pi, start: c.start, end: c.start + c.length, color: c.colorScheme }); return id; });
+          return { value: ids };
         }
       };
     }
+    let scrollToPara = null;
     function renderDoc() {
       const doc = document.getElementById("doc");
       doc.textContent = "";
       paras.forEach((t, pi) => {
         const p = document.createElement("p");
-        const rs = [...live].filter((r) => r.pi === pi).sort((a, b) => a.start - b.start);
+        const marks = [
+          ...[...anns].filter(([, a]) => a.pi === pi).map(([id, a]) => ({ ...a, id, kind: "ann" })),
+          ...hl.filter((h) => h.pi === pi).map((h) => ({ ...h, kind: "hl" }))
+        ].sort((a, b) => a.start - b.start);
         let pos = 0;
-        for (const r of rs) {
-          p.append(t.slice(pos, r.start));
-          const m = document.createElement("mark");
-          m.style.background = r.hl ? COLORS[r.hl] : "transparent";
-          if (r === selected) m.className = "sel";
-          m.textContent = t.slice(r.start, r.end);
-          p.append(m);
-          pos = r.end;
+        for (const m of marks) {
+          if (m.start < pos) continue;
+          p.append(t.slice(pos, m.start));
+          const s = document.createElement("span");
+          if (m.kind === "ann") { s.className = "ann " + m.color; s.onclick = () => clickHandlers.forEach((h) => h({ id: m.id })); }
+          else s.style.background = COLORS[m.color];
+          s.textContent = t.slice(m.start, m.end);
+          p.append(s);
+          pos = m.end;
         }
         p.append(t.slice(pos) || " ");
+        if (selection && selection.pi === pi) p.classList.add("sel");
         doc.append(p);
       });
+      if (scrollToPara !== null) { doc.children[scrollToPara]?.scrollIntoView({ block: "center" }); scrollToPara = null; }
     }
-    const docApi = {
-      body: { get paragraphs() { return { items: paras.map((_, i) => paraObj(i)), load() {} }; } },
-      getSelection() { return { paragraphs: { items: [paraObj(2), paraObj(3)], load() {} } }; }
-    };
     window.Word = {
       run: async (a, b) => {
         const fn = typeof a === "function" ? a : b;
-        const ctx = { document: docApi, sync: async () => renderDoc() };
+        let err = null;
+        const docApi = {
+          body: {
+            get paragraphs() { return { items: paras.map((_, i) => paraObj(i)), load() {} }; },
+            getRange(loc) { return loc === "Start" ? makeRange(0, 0) : makeRange(paras.length - 1, paras.at(-1).length); },
+            search(q) { return searchIn(paras.map((_, i) => i), q); }
+          },
+          getSelection() { return { paragraphs: { items: [2, 3].map(paraObj), load() {} } }; },
+          getAnnotationById(id) {
+            const a = anns.get(id);
+            if (!a) err = new Error("ItemNotFound");
+            return {
+              critiqueAnnotation: { range: a ? makeRange(a.pi, a.start, a.pi, a.end) : makeRange(0, 0) },
+              delete() { if (a) anns.delete(id); }
+            };
+          },
+          onAnnotationClicked: { add(h) { clickHandlers.push(h); } }
+        };
+        const ctx = { document: docApi, sync: async () => { renderDoc(); if (err) { const e = err; err = null; throw e; } } };
         const out = await fn(ctx);
         renderDoc();
         return out;
       }
     };
-    window.Office = { HostType: { Word: "Word" }, onReady: (cb) => setTimeout(() => cb({ host: "Word" }), 50) };
-    localStorage.setItem("corretor-llm-word", JSON.stringify({ apiKey: "teste", highlight: true }));
+    window.Office = {
+      HostType: { Word: "Word" },
+      context: { requirements: { isSetSupported: (n, v) => API >= Number(v) } },
+      onReady: (cb) => setTimeout(() => cb({ host: "Word" }), 50)
+    };
+    localStorage.setItem("corretor-llm-word", JSON.stringify({ apiKey: "teste", mark: true }));
     renderDoc();
   </script>
   <script>
@@ -102,17 +165,23 @@
       body.querySelectorAll("script").forEach((s) => s.remove());
       document.getElementById("pane").append(...body.childNodes);
       for (const src of ["../llm.js", "../taskpane.js"]) {
-        await new Promise((ok) => { const s = document.createElement("script"); s.src = src; s.onload = ok; document.body.append(s); });
+        await new Promise((ok) => { const s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = ok; document.body.append(s); });
         if (src === "../llm.js") {
           const FAKE = [
             { original: "fui no mercado", replacement: "fui ao mercado", type: "gramatica", explanation: "O verbo ir pede a preposição 'a'." },
             { original: "duas maçã", replacement: "duas maçãs", type: "gramatica", explanation: "Concordância de número." },
             { original: "Fazem dois anos", replacement: "Faz dois anos", type: "gramatica", explanation: "'Fazer' indicando tempo é impessoal." },
-            { original: "problema, mais", replacement: "problema, mas", type: "ortografia", explanation: "'Mas' é conjunção adversativa." },
+            { original: "problema, mais", replacement: "problema, mas", type: "pontuacao", explanation: "'Mas' é conjunção adversativa." },
             { original: "Houveram", replacement: "Houve", type: "gramatica", explanation: "'Haver' no sentido de existir é impessoal." },
             { original: "muitos resultados interessantes", replacement: "resultados relevantes", type: "estilo", explanation: "Mais direto." }
           ];
-          LLM.check = async (text) => { await new Promise((r) => setTimeout(r, 300)); return FAKE.filter((f) => text.includes(f.original)); };
+          // Devolve TODAS as ocorrências de "Houveram" (3 no documento) para testar a contagem.
+          LLM.check = async (text) => {
+            await new Promise((r) => setTimeout(r, 200));
+            const out = [];
+            for (const f of FAKE) { let p = -1; while ((p = text.indexOf(f.original, p + 1)) >= 0) out.push({ ...f, _p: p }); }
+            return out.sort((a, b) => a._p - b._p).map(({ _p, ...f }) => f);
+          };
         }
       }
     })();
