@@ -3,7 +3,7 @@
 Suplemento do Microsoft Word que revisa ortografia, gramática e estilo com um LLM (Claude ou qualquer API compatível com OpenAI). Abre um painel com as sugestões; **Aceitar** corrige o texto pelo próprio Word (Ctrl+Z e Controlar Alterações continuam funcionando).
 
 - **Instalação no Windows:** [INSTALAR-WINDOWS.md](INSTALAR-WINDOWS.md)
-- **Manifest para instalar:** [manifest.xml](https://lucasfstmd.github.io/corrector-word/manifest.xml)
+- **Instalador (Windows):** [instalar.cmd](https://github.com/lucasfstmd/corrector-word/blob/main/instalar.cmd), que baixa o manifest e registra no Word
 
 Cada pessoa usa a própria chave de API, salva só no computador dela. O texto verificado é enviado ao provedor escolhido.
 

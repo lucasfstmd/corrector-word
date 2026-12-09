@@ -6,36 +6,37 @@ Funciona no Word 2016 ou mais novo, no Microsoft 365, no Mac e no Word na web.
 
 ---
 
-## Parte 1 — Baixar o manifest
+## Instalação (recomendado): instalador
 
-O painel já está publicado em `https://lucasfstmd.github.io/corrector-word`. Só é preciso o arquivo `manifest.xml`, que diz ao Word onde o painel está.
+O painel fica hospedado no GitHub (`https://lucasfstmd.github.io/corrector-word`). Não precisa de servidor nem de pasta compartilhada.
 
-1. Baixe o manifest: https://lucasfstmd.github.io/corrector-word/manifest.xml
-   (se o navegador abrir o XML em vez de baixar, use **Ctrl+S** e salve como `manifest.xml`).
-2. Coloque o `manifest.xml` numa **pasta compartilhada da rede** do laboratório (ex.: `\\SERVIDOR\suplementos`).
-   - Sem servidor? Cada pessoa pode criar uma pasta no próprio PC (ex.: `C:\Suplementos`), clicar com o botão direito › **Propriedades › Compartilhamento › Compartilhar…**, compartilhar consigo mesma, e copiar o `manifest.xml` para lá. O endereço fica `\\NOME-DO-PC\Suplementos`.
+1. Abra https://github.com/lucasfstmd/corrector-word/blob/main/instalar.cmd e clique no botão **Download raw file** (ícone de download, à direita).
+2. Dê dois cliques no `instalar.cmd` baixado.
+   - Se aparecer "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo**.
+   - Ele baixa o `manifest.xml` do GitHub para `%LOCALAPPDATA%\CorretorLLM` e registra o suplemento no seu Word. Não precisa ser administrador.
+3. **Feche todas as janelas do Word e abra de novo.**
+4. O botão **Revisar texto** aparece na guia **Página Inicial**.
+   - Se não aparecer: **Página Inicial › Suplementos** e procure em **Suplementos do Desenvolvedor**.
 
-> Atualizações do suplemento chegam sozinhas: quando o repositório é atualizado, o Word carrega a versão nova na próxima vez que abrir o painel.
+Para remover: baixe e execute o [`desinstalar.cmd`](https://github.com/lucasfstmd/corrector-word/blob/main/desinstalar.cmd) do mesmo jeito.
+
+> Atualizações chegam sozinhas: quando o repositório é atualizado, o Word carrega a versão nova na próxima vez que abrir o painel. Não precisa reinstalar.
+
+<details>
+<summary><b>Alternativa: pasta compartilhada da rede</b> (se o instalador for bloqueado pela TI)</summary>
+
+1. Baixe https://lucasfstmd.github.io/corrector-word/manifest.xml (se abrir como texto, **Ctrl+S** e salve como `manifest.xml`).
+2. Coloque numa pasta compartilhada (ex.: `\\SERVIDOR\suplementos`). Sem servidor, compartilhe uma pasta do próprio PC consigo mesmo (**Propriedades › Compartilhamento**) e use `\\NOME-DO-PC\Pasta`.
+3. No Word: **Arquivo › Opções › Central de Confiabilidade › Configurações da Central de Confiabilidade › Catálogos de Suplementos Confiáveis**.
+4. Cole o caminho em **URL do Catálogo**, clique em **Adicionar catálogo**, marque **Mostrar no Menu**, **OK** e reinicie o Word.
+5. **Página Inicial › Suplementos › Mais Suplementos › PASTA COMPARTILHADA › Corretor LLM › Adicionar**.
+
+O catálogo precisa ser um caminho de rede (`\\...`); um link da internet ou `C:\...` não funciona.
+</details>
 
 ---
 
-## Parte 2 — Cada pessoa do laboratório
-
-### Adicionar a pasta como catálogo confiável
-1. Abra o Word.
-2. **Arquivo › Opções › Central de Confiabilidade › Configurações da Central de Confiabilidade…**
-3. Clique em **Catálogos de Suplementos Confiáveis**.
-4. Em **URL do Catálogo**, cole o endereço da pasta compartilhada (ex.: `\\SERVIDOR\suplementos`) e clique em **Adicionar catálogo**.
-5. Marque **Mostrar no Menu** na linha adicionada e clique em **OK** duas vezes.
-6. **Feche e abra o Word de novo.**
-
-> O catálogo precisa ser um caminho de rede (começando com `\\`). Um caminho como `C:\...` não funciona.
-
-### Instalar o suplemento
-1. Na guia **Página Inicial**, clique em **Suplementos** e depois em **Mais Suplementos** (em algumas versões: **Inserir › Meus Suplementos**, ou **Suplementos › Avançado…**).
-2. Abra a aba **PASTA COMPARTILHADA**.
-3. Selecione **Corretor LLM** e clique em **Adicionar**.
-4. O botão **Revisar texto** aparece na guia **Página Inicial**.
+## Primeiro uso
 
 ### Configurar a chave de API
 1. Clique em **Revisar texto**. O painel abre à direita.
@@ -60,7 +61,7 @@ O painel já está publicado em `https://lucasfstmd.github.io/corrector-word`. S
 ## Problemas comuns
 | Sintoma | Solução |
 |---|---|
-| Não aparece a aba PASTA COMPARTILHADA | Confira se marcou **Mostrar no Menu** e se reiniciou o Word. |
+| O botão Revisar texto não aparece | Feche **todas** as janelas do Word e abra de novo; depois veja em **Suplementos › Suplementos do Desenvolvedor**. Se ainda não aparecer, rode o `instalar.cmd` de novo. |
 | O painel abre em branco ou com erro | Abra o endereço do `taskpane.html` no navegador; se não abrir, o GitHub Pages ainda não publicou ou o endereço no manifest está errado. |
 | "Configure sua chave de API" | Cole a chave em Configurações e clique em **Salvar**. |
 | "Your credit balance is too low" | A conta da API está sem créditos; adicione em Billing no Console. |
